@@ -222,7 +222,8 @@ def _proxy_endpoint() -> tuple[str, str] | None:
 def _check_env_proxy() -> None:
     """启动时体检环境代理是否还活着。
 
-    失效只告警不阻断：小红书解析已在 xhs_parser 层强制直连(trust_env=False)。
+    失效只告警不阻断：笔记解析与图片下载均已走 xhs_parser 的
+    http_client_option_chain()（默认直连，显式代理失效时自动降级）。
     """
     found = _proxy_endpoint()
     if not found:
