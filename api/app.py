@@ -31,7 +31,12 @@ from note_cache import (
     get_entry,
     save_entry,
 )
-from xhs_parser import extract_page_note, fetch_note_via_http, navigate_to_note
+from xhs_parser import (
+    extract_page_note,
+    fetch_note_via_http,
+    http_client_option_chain,
+    navigate_to_note,
+)
 
 # 配置日志
 logging.basicConfig(
@@ -289,13 +294,13 @@ async def download_images(image_urls: List[str], task_id: str, title: str = "小
     task_dir = os.path.join(OUTPUT_DIR, task_id)
     os.makedirs(task_dir, exist_ok=True)
 
-    downloaded_paths = []
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Referer": "https://www.xiaohongshu.com/",
     }
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async def _download_all(client: httpx.AsyncClient) -> List[str]:
+        downloaded_paths: List[str] = []
         for i, url in enumerate(image_urls):
             try:
                 response = await client.get(url, headers=headers)
@@ -308,8 +313,19 @@ async def download_images(image_urls: List[str], task_id: str, title: str = "小
                     logger.info(f"成功下载图片 {i + 1}/{len(image_urls)}")
             except Exception as e:
                 logger.error(f"下载图片失败 {url}: {e}")
+        return downloaded_paths
 
-    return downloaded_paths
+    # 与解析层一致：不读会话级环境代理（端口会失效），显式代理不可用时降级直连
+    for opts in http_client_option_chain():
+        async with httpx.AsyncClient(
+            timeout=30.0, follow_redirects=True, **opts
+        ) as client:
+            paths = await _download_all(client)
+        if paths:
+            return paths
+        logger.warning("图片全部下载失败，尝试下一种连接方式: %s", opts)
+
+    return []
 
 
 async def build_text_page(title: str, content: str):
